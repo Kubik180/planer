@@ -1097,6 +1097,85 @@ editor=()=>{
   label.after(row);
 };
 
+/* ---------- Online-Sicherung (Supabase) ---------- */
+const SB="https://nyqenrigvtljhecqhznx.supabase.co",SBKEY="sb_publishable_mlOgBVQ-O2iHB_CKuwm_0Q_VdeUBCTE";
+let meta={};try{meta=JSON.parse(localStorage.getItem("planer-sync"))||{}}catch{}
+let syncText="",syncing=false,syncTimer;
+const keep=()=>{try{localStorage.setItem("planer-sync",JSON.stringify(meta))}catch{}};
+const content=d=>JSON.stringify({...d,saved:0,draft:null,quick:"",tasks:Object.fromEntries(Object.entries(d.tasks).filter(([,a])=>a.length))});
+const hash=s=>{let h=5381;for(let i=0;i<s.length;i++)h=(h*33^s.charCodeAt(i))>>>0;return h+":"+s.length};
+const hasData=d=>d.events.length>0||Object.values(d.tasks).some(a=>a.some(t=>t.text.trim()));
+function status2(t){syncText=t;const x=$("#sync");if(x)x.textContent=t;const y=$("#syncstate");if(y)y.textContent=t}
+async function api(path,opt={},token){
+  const r=await fetch(SB+path,{...opt,cache:"no-store",headers:{apikey:SBKEY,"Content-Type":"application/json",...(token?{Authorization:"Bearer "+token}:{}),...opt.headers}});
+  const j=await r.json().catch(()=>null);
+  if(!r.ok)throw Object.assign(new Error(j?.msg||j?.message||j?.error_description||"Fehler "+r.status),{code:r.status});
+  return j;
+}
+function session(j){meta.s={access:j.access_token,refresh:j.refresh_token,until:Date.now()+(j.expires_in-60)*1000,user:j.user.id,mail:j.user.email};keep()}
+async function token(){
+  if(Date.now()>meta.s.until)session(await api("/auth/v1/token?grant_type=refresh_token",{method:"POST",body:JSON.stringify({refresh_token:meta.s.refresh})}));
+  return meta.s.access;
+}
+async function sync(){
+  if(!meta.s||syncing||blocked||data.draft||document.querySelector("dialog[open]"))return;
+  syncing=true;
+  try{
+    const t=await token(),q="/rest/v1/planer?user_id=eq."+meta.s.user;
+    const[remote]=await api(q+"&select=data,updated_at",{},t);
+    const mine=content(data),dirty=hash(mine)!==meta.hash;
+    const push=async()=>{
+      const body=content(data),stamp=new Date().toISOString();
+      const rows=await api(remote?q+"&updated_at=eq."+encodeURIComponent(remote.updated_at):"/rest/v1/planer",
+        {method:remote?"PATCH":"POST",headers:{Prefer:"return=representation"},body:JSON.stringify({data:JSON.parse(body),updated_at:stamp})},t);
+      if(rows.length){meta.seen=rows[0].updated_at;meta.hash=hash(body);keep()}
+    };
+    const pull=()=>{
+      const d={...leer(),...remote.data};if(!valid(d))throw new Error("Online-Daten sind nicht lesbar");
+      try{localStorage.setItem("planer-vor-sync",JSON.stringify(data))}catch{}
+      data=d;meta.seen=remote.updated_at;meta.hash=hash(content(d));keep();prev=null;save();render();
+    };
+    if(!remote)await push();
+    else if(remote.updated_at===meta.seen){if(dirty)await push()}
+    else if(!hasData(data)||(meta.seen&&!dirty))pull();
+    else{
+      const choice=await new Promise(done=>{
+        const d=sheet(el("h2",{textContent:"Zwei verschiedene Stände"}),el("p",{textContent:"Online und auf diesem Gerät liegen unterschiedliche Daten. Welcher Stand soll gelten?"}),
+          btn("Online-Stand laden",()=>{done("pull");d.close()}),btn("Dieses Gerät behalten",()=>{done("push");d.close()}),btn("Später",()=>{done();d.close()}));
+        d.oncancel=e=>e.preventDefault();
+      });
+      if(choice==="pull")pull();else if(choice==="push")await push();else{status2("Abgleich offen");return}
+    }
+    status2(hash(content(data))===meta.hash?"Online gesichert: "+new Date().toLocaleTimeString("de-DE"):"Wird gleich nochmal abgeglichen");
+  }catch(e){
+    if(e.code===400&&/refresh/i.test(e.message)){delete meta.s;keep();status2("Bitte neu anmelden")}
+    else status2(navigator.onLine?"Online-Sicherung fehlgeschlagen: "+e.message:"Offline, wird nachgeholt");
+  }finally{syncing=false}
+}
+const soon=()=>{clearTimeout(syncTimer);syncTimer=setTimeout(sync,2000)};
+const saveLocal=save;
+save=()=>{saveLocal();if(meta.s){if(hash(content(data))!==meta.hash)status2("Noch nicht online gesichert");soon()}};
+function account(){
+  const box=el("div",{className:"card"}),info=el("p",{id:"syncstate",textContent:syncText});
+  if(meta.s)box.append(el("label",{textContent:meta.s.mail}),btn("Jetzt abgleichen",async()=>{menu(false);await sync()}),btn("Abmelden",()=>{meta={};keep();status2("Nicht angemeldet");draw()}));
+  else{
+    const m=el("input",{type:"email",placeholder:"E-Mail",ariaLabel:"E-Mail",autocomplete:"username"}),p=el("input",{type:"password",placeholder:"Passwort",ariaLabel:"Passwort",autocomplete:"current-password"});
+    box.append(el("label",{},m),el("label",{},p),btn("Anmelden",async()=>{
+      try{
+        status2("Anmeldung läuft…");
+        session(await api("/auth/v1/token?grant_type=password",{method:"POST",body:JSON.stringify({email:m.value.trim(),password:p.value})}));
+        delete meta.seen;delete meta.hash;keep();menu(false);await sync();
+      }catch(e){status2("Anmeldung fehlgeschlagen: "+e.message)}
+    }));
+  }
+  return el("div",{},el("h3",{textContent:"Online-Sicherung"}),box,info);
+}
+const drawAccount=draw;
+draw=()=>{drawAccount();dyn.prepend(account())};
+$("#saved").after(el("small",{id:"sync",style:"display:block;text-align:center",textContent:meta.s?"":"Nicht angemeldet: keine Online-Sicherung"}));
+addEventListener("online",soon);document.addEventListener("visibilitychange",()=>{if(!document.hidden)soon()});
+setInterval(sync,60000);setTimeout(sync,500);
+
 load();if(views[data.set?.start])view=data.set.start;style();prev=JSON.stringify(data);render();remind();if(data.draft)editor();
 </script><script>if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js")</script>
 </body></html>
