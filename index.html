@@ -332,7 +332,7 @@ function edit(e,day){
   e=e&&(data.events.find(x=>x.id===e.id)||e);
   const t=e?.all===false?e.s.slice(11):"09:00";
   data.draft={id:e?.id||null,day,f:e?{...e,s:day+e.s.slice(10),e:add(day,diff(e.s.slice(0,10),e.e.slice(0,10)))+e.e.slice(10)}
-    :{cal:data.cals[0].id,title:"",all:false,s:day+"T"+t,e:day+"T10:00",loc:"",note:"",link:"",freq:"",int:1,until:"",rem:[]}};
+    :{cal:data.cals[0].id,title:"",all:false,s:day+"T"+t,e:day+"T10:00",loc:"",note:"",link:"",freq:"",int:1,until:"",rem:[0]}};
   save();editor();
 }
 function editor(){
@@ -639,9 +639,9 @@ async function backup(){
 }
 function checkBackup(){
   const has=data.events.length||data.habits.length||data.goals.length||Object.values(data.tasks).some(a=>a.length);
-  secure.hidden=!(has&&(!data.backup||Date.now()-new Date(data.backup)>2592e5));
+  secure.hidden=!(has&&(!data.backup||Date.now()-new Date(data.backup)>1296e6));
 }
-secure.append("Deine letzte Sicherung fehlt oder ist älter als 3 Tage. ",el("button",{textContent:"Jetzt sichern",onclick:backup}));
+secure.append("Deine letzte Sicherung fehlt oder ist älter als 15 Tage. ",el("button",{textContent:"Jetzt sichern",onclick:backup}));
 $("#file").accept=".json,.txt,application/json,text/plain";
 
 function quick(input){
@@ -658,7 +658,7 @@ function quick(input){
   }
   if(m=t.match(/(?:\bum\s+)?\b([01]?\d|2[0-3])(?::([0-5]\d)(?:\s*uhr\b)?|\s*uhr\b)/i)){time=m[1].padStart(2,"0")+":"+(m[2]||"00");t=t.replace(m[0],"")}
   t=t.replace(/\s+/g," ").trim();if(!t)return false;
-  addEvent({title:t,cal:data.cals[0].id,rem:[]},day,time,60);return true;
+  addEvent({title:t,cal:data.cals[0].id,rem:[0]},day,time,60);return true;
 }
 function addEvent(x,day,time,dur){
   let s=day,e=day;
@@ -1195,6 +1195,28 @@ async function pushSetup(){
 const drawPush=draw;
 draw=()=>{drawPush();if(meta.s)dyn.firstChild.querySelector(".card").append(btn("🔔 Handy-Erinnerungen einschalten und testen",pushSetup))};
 
+/* abgehakte Aufgaben: zugehörige Nachricht entfernen */
+const saveNote=save;
+save=()=>{saveNote();navigator.serviceWorker?.ready.then(r=>r.getNotifications()).then(list=>{
+  const all=Object.values(data.tasks).flat().filter(t=>t.at);
+  list.forEach(n=>{const same=all.filter(t=>"Aufgabe: "+t.text===n.body);if(same.length&&same.every(t=>t.done))n.close()});
+}).catch(()=>{})};
+/* offene Aufgaben rutschen auf heute; mit Erinnerung dann um 9 Uhr */
+function carry(){
+  if(blocked||data.draft||document.querySelector("dialog[open]")||document.activeElement?.closest("main input"))return;
+  const now=iso(new Date());let moved=false;
+  for(const[day,list]of Object.entries(data.tasks)){
+    if(day>=now)continue;
+    const open=list.filter(t=>!t.done&&t.text.trim());if(!open.length)continue;
+    data.tasks[day]=list.filter(t=>!open.includes(t));
+    (data.tasks[now]||=[]).push(...open.map(t=>({...t,at:t.at?"09:00":""})));moved=true;
+  }
+  if(moved){prev=null;save();render()}
+}
+/* mit Konto erst nach erfolgreichem Abgleich, damit keine zwei Stände entstehen */
+const syncOnly=sync;
+sync=async()=>{await syncOnly();if(syncText.startsWith("Online gesichert"))carry()};
+setInterval(()=>{if(!meta.s)carry()},60000);setTimeout(()=>{if(!meta.s)carry()},800);
 load();if(views[data.set?.start])view=data.set.start;style();prev=JSON.stringify(data);render();remind();if(data.draft)editor();
 </script><script>if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js")</script>
 </body></html>
