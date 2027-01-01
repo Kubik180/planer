@@ -113,11 +113,13 @@ main.in{animation:ein .22s ease}@keyframes ein{from{opacity:0;transform:translat
 .hol,.mini .holi{color:var(--hc)}.month button.hol b{text-decoration:none;color:var(--hc)}.month button.now b{color:#fff}
 .month button{position:relative}.sch{position:absolute;top:10px;right:2px;display:flex;flex-direction:column;gap:3px}.sch i{width:6px;height:6px;border-radius:50%}
 .card .cal input[type=checkbox]{flex:none}
+.dots .month span.task.alle{display:none!important}
+.bring{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;font-size:.8rem}
 </style></head><body>
 <header><h1>Planer 2027</h1><div id="score" aria-live="polite"></div></header>
 <div id="warn" role="alert" hidden></div>
 <nav></nav>
-<div class="bar" id="datebar"><button id="prev" aria-label="Zurück">‹</button><input type="date" id="date" min="2026-12-28" max="2028-01-02" aria-label="Datum"><button id="next" aria-label="Weiter">›</button></div>
+<div class="bar" id="datebar"><button id="prev" aria-label="Zurück">‹</button><input type="date" id="date" min="1900-01-01" max="2100-12-31" aria-label="Datum"><button id="next" aria-label="Weiter">›</button></div>
 <main></main>
 <footer>
 <div class="row" style="border:0;flex-wrap:wrap"><button id="down">Sicherung herunterladen</button><button id="up">Sicherung laden</button><input type="file" id="file" accept=".json,application/json" hidden></div>
@@ -170,10 +172,10 @@ const monday=s=>add(s,-((parse(s).getDay()+6)%7));
 const week=s=>[0,1,2,3,4,5,6].map(i=>add(monday(s),i));
 const kw=s=>{const th=parse(add(monday(s),3));return 1+Math.floor((th-new Date(th.getFullYear(),0,1,12))/6048e5+1e-3)};
 const fmt=(s,o={weekday:"long",day:"numeric",month:"long"})=>parse(s).toLocaleDateString("de-DE",o);
-const MIN="2026-12-28",MAX="2028-01-02";
+const MIN="1900-01-01",MAX="2100-12-31";
 const clamp=s=>s<MIN?MIN:s>MAX?MAX:s;
 const today=iso(new Date());
-let selected=today.startsWith("2027")?today:"2027-01-01";
+let selected=today;
 const cur=()=>selected;
 
 function points(mon){
@@ -822,13 +824,13 @@ views.Monat=m=>{
     const long=o=>o.e.all&&o.end>o.d;
     const shifts=list.filter(o=>isShift(calOf(o.e)));
     c.querySelector("i.sch")?.remove();c.classList.toggle("mit",shifts.length>0);
-    if(shifts.length){const box=el("i",{className:"sch"},...shifts.sort((a,b)=>data.cals.indexOf(calOf(a.e))-data.cals.indexOf(calOf(b.e))).slice(0,2).map(o=>{const x=el("i");x.style.background=calOf(o.e).color;return x}));c.append(box)}
+    if(shifts.length){const box=el("i",{className:"sch"},...data.cals.filter(isShift).slice(0,2).map(k=>{const x=el("i");if(shifts.some(o=>calOf(o.e)===k))x.style.background=k.color;return x}));c.append(box)}
     list.filter(o=>!shifts.includes(o)).sort((a,b)=>long(b)-long(a)).forEach(o=>{
       let cls="";
       if(long(o))cls=(d>o.d&&i%7?"cl ":"")+(d<o.end&&i%7<6?"cr":"");
       chipM(long(o)&&d>o.d&&i%7?"\u00a0":o.e.title||"•",calOf(o.e).color,cls);
     });
-    (data.tasks[d]||[]).filter(t=>t.text.trim()).forEach(t=>chipM("✓ "+t.text,data.set?.tc||"#9a9c4e",t.done?"task erl":"task"));
+    (data.tasks[d]||[]).filter(t=>t.text.trim()&&!t.done).forEach(t=>chipM("✓ "+t.text,data.set?.tc||"#9a9c4e",t.done?"task erl":"task"));
     c.append(...items.slice(0,6),...items.slice(6).filter(x=>x.className.startsWith("task")).slice(0,1));
     if(items.length>6)c.append(el("small",{textContent:"+"+(items.length-6)}));
   });
@@ -1363,6 +1365,29 @@ editor=()=>{
 };
 const renderP2=render;
 render=()=>{tidy();renderP2()};
+
+/* ---------- Paket 3 ---------- */
+const yearP3=views.Jahr;
+views.Jahr=m=>{
+  yearP3(m);
+  const go=n=>{selected=clamp((+selected.slice(0,4)+n)+"-01-01");render()};
+  m.querySelector("h2").replaceWith(el("div",{className:"bar"},el("button",{textContent:"‹",ariaLabel:"Jahr zurück",onclick:()=>go(-1)}),el("h2",{textContent:selected.slice(0,4)}),el("button",{textContent:"›",ariaLabel:"Jahr vor",onclick:()=>go(1)})));
+};
+function bringCard(){
+  const y=selected.slice(0,4),cal=data.cals.find(c=>c.name.toLowerCase().replace(/[\s.]/g,"")==="schichtb50001");
+  const box=el("div",{className:"card status"},el("b",{textContent:"Bringschichten "+y}));
+  if(!cal){box.append(el("p",{textContent:"Kalender „Schicht B 50001“ nicht gefunden."}));return box}
+  const days=occ(y+"-01-01",y+"-12-31",true).filter(o=>o.e.cal===cal.id&&o.d.startsWith(y)&&/bring[\s-]*schicht/i.test(o.e.note||"")).map(o=>o.d);
+  const months=Array(12).fill(0);days.forEach(d=>months[+d.slice(5,7)-1]++);
+  const summer=months[5]+months[6]+months[7];
+  box.append(el("p",{textContent:`${days.length} von 13 eingetragen, davon ${days.filter(d=>d<=iso(new Date())).length} bis heute`}),
+    el("div",{className:"bring"},...["Jan","Feb","Mär","Apr","Mai","Jun","Jul","Aug","Sep","Okt","Nov","Dez"].map((n,i)=>el("span",{textContent:`${n} ${months[i]?(months[i]>1?"✅"+months[i]:"✅"):"–"}`}))),
+    el("p",{textContent:`Sommer (Jun–Aug): ${summer} von 4`}),
+    ...days.map(d=>el("button",{className:"ev",textContent:fmt(d,{weekday:"short",day:"numeric",month:"long"}),onclick:()=>{selected=d;view="Tag";menu(false);render()}})));
+  return box;
+}
+const drawP3=draw;
+draw=()=>{drawP3();mainPage.querySelector(".card.status").before(bringCard())};
 
 load();if(views[data.set?.start])view=data.set.start;style();prev=JSON.stringify(data);render();remind();if(data.draft)editor();
 </script><script>if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js")</script>
