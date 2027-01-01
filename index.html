@@ -1176,6 +1176,25 @@ $("#saved").after(el("small",{id:"sync",style:"display:block;text-align:center",
 addEventListener("online",soon);document.addEventListener("visibilitychange",()=>{if(!document.hidden)soon()});
 setInterval(sync,60000);setTimeout(sync,500);
 
+/* ---------- Handy-Erinnerungen (Push) ---------- */
+async function pushSetup(){
+  try{
+    if(!meta.s)throw new Error("Bitte zuerst bei der Online-Sicherung anmelden");
+    if(await Notification.requestPermission()!=="granted")throw new Error("Benachrichtigungen wurden nicht erlaubt");
+    status2("Erinnerungen werden eingerichtet…");
+    const{publicKey}=await api("/functions/v1/erinnern");
+    const reg=await navigator.serviceWorker.ready;
+    const sub=await reg.pushManager.getSubscription()||await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:publicKey});
+    const t=await token();
+    await api("/rest/v1/push_subs",{method:"POST",headers:{Prefer:"resolution=merge-duplicates,return=representation"},body:JSON.stringify({endpoint:sub.endpoint,sub:sub.toJSON()})},t);
+    await sync();
+    const r=await api("/functions/v1/erinnern?test=1",{method:"POST"},t);
+    status2(r.sent?"Test-Benachrichtigung gesendet":"Test konnte nicht gesendet werden");
+  }catch(e){status2("Erinnerungen: "+e.message)}
+}
+const drawPush=draw;
+draw=()=>{drawPush();if(meta.s)dyn.firstChild.querySelector(".card").append(btn("🔔 Handy-Erinnerungen einschalten und testen",pushSetup))};
+
 load();if(views[data.set?.start])view=data.set.start;style();prev=JSON.stringify(data);render();remind();if(data.draft)editor();
 </script><script>if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js")</script>
 </body></html>
