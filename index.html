@@ -3,7 +3,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#000000">
-<link rel="icon" href="icon-192.png">
+<link rel="icon" href="symbol-192.png">
 <title>Planer 2027</title>
 <style>
 :root{--bg:#f2f6f5;--card:#fff;--ink:#16324a;--soft:#566b7c;--line:#c6d5d9;--hi:#ffd84a;color-scheme:light dark}
@@ -106,6 +106,7 @@ body[data-view=Jahr] #datebar{display:none}.jetzt{position:absolute;left:44px;ri
 main.in{animation:ein .22s ease}@keyframes ein{from{opacity:0;transform:translateY(8px)}}@media(prefers-reduced-motion:reduce){main.in{animation:none}}
 #toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(90px + env(safe-area-inset-bottom));background:var(--ink);color:var(--bg);border-radius:99px;padding:4px 6px 4px 16px;white-space:nowrap;z-index:6}#toast button{background:none;color:var(--bg);font-weight:700}
 .tage{margin:8px 0}.tage button{padding:0}.tage [aria-pressed=true]{background:var(--acc)!important;color:var(--bg)}
+.card.status{padding:10px 12px;font-size:.9rem}.status p{margin:6px 0}
 </style></head><body>
 <header><h1>Planer 2027</h1><div id="score" aria-live="polite"></div></header>
 <div id="warn" role="alert" hidden></div>
@@ -1105,7 +1106,7 @@ const keep=()=>{try{localStorage.setItem("planer-sync",JSON.stringify(meta))}cat
 const content=d=>JSON.stringify({...d,saved:0,draft:null,quick:"",tasks:Object.fromEntries(Object.entries(d.tasks).filter(([,a])=>a.length))});
 const hash=s=>{let h=5381;for(let i=0;i<s.length;i++)h=(h*33^s.charCodeAt(i))>>>0;return h+":"+s.length};
 const hasData=d=>d.events.length>0||Object.values(d.tasks).some(a=>a.some(t=>t.text.trim()));
-function status2(t){syncText=t;const x=$("#sync");if(x)x.textContent=t;const y=$("#syncstate");if(y)y.textContent=t}
+function status2(t){syncText=t;const x=$("#sync");if(x)x.textContent=(t.startsWith("Online gesichert")?"✅ ":"")+t;const y=$("#syncstate");if(y)y.textContent=t}
 async function api(path,opt={},token){
   const r=await fetch(SB+path,{...opt,cache:"no-store",headers:{apikey:SBKEY,"Content-Type":"application/json",...(token?{Authorization:"Bearer "+token}:{}),...opt.headers}});
   const j=await r.json().catch(()=>null);
@@ -1217,6 +1218,28 @@ function carry(){
 const syncOnly=sync;
 sync=async()=>{await syncOnly();if(syncText.startsWith("Online gesichert"))carry()};
 setInterval(()=>{if(!meta.s)carry()},60000);setTimeout(()=>{if(!meta.s)carry()},800);
+/* ---------- Statuskarte unten im Seitenmenü ---------- */
+async function statusCard(box){
+  box.textContent="Wird geprüft…";
+  const lines=[],add=(ok,good,bad)=>lines.push([ok,ok?good:bad]);
+  if(meta.s)await sync();
+  add(!!meta.s&&syncText.startsWith("Online gesichert")&&hash(content(data))===meta.hash,"Online gesichert",meta.s?"Nicht online gesichert: Internet prüfen":"Nicht angemeldet: unter Einstellungen anmelden");
+  if(matchMedia("(pointer:coarse)").matches){
+    let ok=false;
+    try{
+      const reg=await navigator.serviceWorker.getRegistration(),sub=await reg?.pushManager.getSubscription();
+      if(sub&&meta.s&&Notification.permission==="granted")ok=(await api("/rest/v1/push_subs?select=endpoint&endpoint=eq."+encodeURIComponent(sub.endpoint),{},await token())).length>0;
+    }catch{}
+    add(ok,"Benachrichtigungen an","Benachrichtigungen aus: in den Einstellungen 🔔 antippen");
+  }
+  let running=false;
+  try{running=Date.now()-new Date((await api("/functions/v1/erinnern")).last)<3e5}catch{}
+  add(running,"Erinnerungs-Server läuft","Erinnerungs-Server antwortet nicht: Supabase prüfen");
+  box.textContent="";
+  box.append(el("b",{textContent:lines.every(l=>l[0])?"Alles in Ordnung":"Bitte prüfen"}),...lines.map(([ok,text])=>el("p",{textContent:(ok?"✅ ":"❌ ")+text})));
+}
+const drawStatus=draw;
+draw=()=>{drawStatus();const box=el("div",{className:"card status"});mainPage.append(box);statusCard(box)};
 load();if(views[data.set?.start])view=data.set.start;style();prev=JSON.stringify(data);render();remind();if(data.draft)editor();
 </script><script>if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js")</script>
 </body></html>
