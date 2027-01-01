@@ -110,7 +110,7 @@ main.in{animation:ein .22s ease}@keyframes ein{from{opacity:0;transform:translat
 #plus{width:44px;height:44px;min-height:0;padding:0;flex:none;display:grid;place-items:center;border-radius:50%}
 .month>*:nth-child(8n+7){border-left:2px solid color-mix(in srgb,var(--soft) 55%,transparent)}
 .hol,.mini .holi{color:var(--hc)}.month button.hol b{text-decoration:none;color:var(--hc)}.month button.now b{color:#fff}
-.month button{position:relative}.month button.mit>b{margin:0 auto 3px 0}.sch{position:absolute;top:6px;right:1px;display:flex;gap:2px;font-style:normal}.sch i{font-style:normal;font-weight:800;font-size:.68rem}
+.month button{position:relative}.sch{position:absolute;top:10px;right:2px;display:flex;flex-direction:column;gap:3px}.sch i{width:6px;height:6px;border-radius:50%}
 .card .cal input[type=checkbox]{flex:none}
 </style></head><body>
 <header><h1>Planer 2027</h1><div id="score" aria-live="polite"></div></header>
@@ -821,7 +821,7 @@ views.Monat=m=>{
     const long=o=>o.e.all&&o.end>o.d;
     const shifts=list.filter(o=>isShift(calOf(o.e)));
     c.querySelector("i.sch")?.remove();c.classList.toggle("mit",shifts.length>0);
-    if(shifts.length){const box=el("i",{className:"sch"},...shifts.slice(0,2).map(o=>{const x=el("i",{textContent:(o.e.title||"•")[0].toUpperCase()});x.style.color=calOf(o.e).color;return x}));c.append(box)}
+    if(shifts.length){const box=el("i",{className:"sch"},...shifts.sort((a,b)=>data.cals.indexOf(calOf(a.e))-data.cals.indexOf(calOf(b.e))).slice(0,2).map(o=>{const x=el("i");x.style.background=calOf(o.e).color;return x}));c.append(box)}
     list.filter(o=>!shifts.includes(o)).sort((a,b)=>long(b)-long(a)).forEach(o=>{
       let cls="";
       if(long(o))cls=(d>o.d&&i%7?"cl ":"")+(d<o.end&&i%7<6?"cr":"");
@@ -983,8 +983,8 @@ function detail(x,day){
 }
 function drag(b,o){
   let timer,y=null,dy=0;
-  b.addEventListener("touchstart",ev=>{const start=ev.touches[0].clientY;y=null;dy=0;b.dataset.y=start;timer=setTimeout(()=>{y=start;b.style.opacity=.6},400)},{passive:true});
-  b.addEventListener("touchmove",ev=>{const now=ev.touches[0].clientY;if(y===null){if(Math.abs(now-b.dataset.y)>8)clearTimeout(timer);return}ev.preventDefault();dy=now-y;b.style.transform=`translateY(${dy}px)`},{passive:false});
+  b.addEventListener("touchstart",ev=>{const start=ev.touches[0].clientY;y=null;dy=0;b.dataset.y=start;b.dataset.x=ev.touches[0].clientX;timer=setTimeout(()=>{y=start;b.style.opacity=.6},400)},{passive:true});
+  b.addEventListener("touchmove",ev=>{const now=ev.touches[0].clientY;if(y===null){if(Math.abs(now-b.dataset.y)>8||Math.abs(ev.touches[0].clientX-b.dataset.x)>8)clearTimeout(timer);return}ev.preventDefault();dy=now-y;b.style.transform=`translateY(${dy}px)`},{passive:false});
   b.addEventListener("touchcancel",()=>{clearTimeout(timer);render()});
   b.addEventListener("touchend",ev=>{
     clearTimeout(timer);if(y===null)return;ev.preventDefault();
@@ -1053,9 +1053,9 @@ editor=()=>{
   }
 };
 let tx=null;
-$("main").addEventListener("touchstart",e=>{tx=e.touches.length>1||e.target.closest("input,select,.slot")?null:[e.touches[0].clientX,e.touches[0].clientY]},{passive:true});
+$("main").addEventListener("touchstart",e=>{tx=e.touches.length>1||e.target.closest("input,select")?null:[e.touches[0].clientX,e.touches[0].clientY]},{passive:true});
 $("main").addEventListener("touchend",e=>{
-  if(!tx||!/^(Tag|Woche)$/.test(view))return;
+  if(!tx||e.defaultPrevented||!/^(Tag|Woche)$/.test(view))return;
   const dx=e.changedTouches[0].clientX-tx[0];
   if(Math.abs(dx)>70&&Math.abs(e.changedTouches[0].clientY-tx[1])<50)step(dx<0?1:-1);
   tx=null;
