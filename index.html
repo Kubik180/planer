@@ -108,7 +108,8 @@ main.in{animation:ein .22s ease}@keyframes ein{from{opacity:0;transform:translat
 .tage{margin:8px 0}.tage button{padding:0}.tage [aria-pressed=true]{background:var(--acc)!important;color:var(--bg)}
 .card.status{padding:10px 12px;font-size:.9rem}.status p{margin:6px 0}
 #plus{width:44px;height:44px;min-height:0;padding:0;flex:none;display:grid;place-items:center;border-radius:50%}
-.month>*:nth-child(8n+7){border-left:2px solid color-mix(in srgb,var(--soft) 55%,transparent)}
+.month>button:nth-child(8n+7)::before{content:"";position:absolute;left:0;top:7px;bottom:12px;width:1px;background:color-mix(in srgb,var(--soft) 40%,transparent)}
+.card .cal button:not(:last-child){width:30px!important;padding:0}.sheet button.ev,.sheet>button{display:block;width:100%;text-align:left}
 .hol,.mini .holi{color:var(--hc)}.month button.hol b{text-decoration:none;color:var(--hc)}.month button.now b{color:#fff}
 .month button{position:relative}.sch{position:absolute;top:10px;right:2px;display:flex;flex-direction:column;gap:3px}.sch i{width:6px;height:6px;border-radius:50%}
 .card .cal input[type=checkbox]{flex:none}
@@ -216,7 +217,7 @@ const tasks=day=>{
     const time=el("input",{type:"time",value:item.at||"",hidden:!item.at,ariaLabel:"Erinnerung um"});
     time.onchange=()=>{item.at=time.value;item.made=Date.now();time.hidden=!time.value;save();remind()};
     const bell=el("button",{textContent:"🔔",ariaLabel:"Erinnerung einstellen",onclick:()=>{time.hidden=false;time.focus();try{time.showPicker()}catch{}}});
-    row.lastChild.before(time,bell);
+    row.lastChild.before(time,bell,el("button",{textContent:"🔁",ariaLabel:"Wiederholen",style:item.rep?"background:var(--card)":"opacity:.45",onclick:()=>repeatMenu(item,day)}));
     row.querySelector("[type=checkbox]").addEventListener("change",()=>remind());
   });
   return wrap;
@@ -331,7 +332,7 @@ function edit(e,day){
   e=e&&(data.events.find(x=>x.id===e.id)||e);
   const t=e?.all===false?e.s.slice(11):"09:00";
   data.draft={id:e?.id||null,day,f:e?{...e,s:day+e.s.slice(10),e:add(day,diff(e.s.slice(0,10),e.e.slice(0,10)))+e.e.slice(10)}
-    :{cal:data.cals[0].id,title:"",all:false,s:day+"T"+t,e:day+"T10:00",loc:"",note:"",link:"",freq:"",int:1,until:"",rem:[0]}};
+    :{cal:data.cals[0].id,title:"",all:false,s:day+"T"+t,e:day+"T10:00",loc:"",note:"",link:"",freq:"",int:1,until:"",rem:[30]}};
   save();editor();
 }
 function editor(){
@@ -341,7 +342,7 @@ function editor(){
   const sel=(label,key,opts)=>{const s=field(label,el("select",{},...opts.map(([value,textContent])=>el("option",{value,textContent}))));s.value=f[key];s.onchange=()=>{f[key]=s.value;save()};return s};
   inp("Titel","title");sel("Kalender","cal",data.cals.map(c=>[c.id,c.name]));
   const all=field("Ganztägig",el("input",{type:"checkbox",checked:f.all}));
-  all.onchange=()=>{f.all=all.checked;f.s=f.s.slice(0,10)+(f.all?"":"T09:00");f.e=f.e.slice(0,10)+(f.all?"":"T10:00");save();editor()};
+  all.onchange=()=>{f.all=all.checked;if(String(f.rem)===(f.all?"30":"60"))f.rem=[f.all?60:30];f.s=f.s.slice(0,10)+(f.all?"":"T09:00");f.e=f.e.slice(0,10)+(f.all?"":"T10:00");save();editor()};
   const type=f.all?"date":"datetime-local",a=inp("Beginn","s",type),b=inp("Ende","e",type);
   a.onchange=()=>{if(a.value&&f.e<f.s){f.e=f.s;b.value=f.e;save()}};
   inp("Ort","loc");inp("Notiz","note");inp("Link","link","url");
@@ -383,7 +384,7 @@ function apply(old,m){
   if(!old){data.events.push({...n,id:uid(),uid:n.uid||uid()});return}
   const moved=diff(day,f.s.slice(0,10));
   if(moved&&String(n.byday||[])===String(old.byday||[]))n.byday=[];
-  if(m==="one"){(old.ex||=[]).push(day);data.events.push({...n,id:uid(),uid:uid(),rid:null,freq:"",ex:[]})}
+  if(m==="one"){(old.ex||=[]).push(day);data.events.push({...n,one:true,id:uid(),uid:uid(),rid:null,freq:"",ex:[]})}
   else if(m==="next"){
     if(n.count)n.count=Math.max(1,n.count-starts({...old,ex:[]},old.s.slice(0,10),add(day,-1)).filter(x=>x<day).length);
     cut(old,day);data.events.push({...n,id:uid(),uid:uid(),ex:(old.ex||[]).filter(x=>x>=day).map(x=>add(x,moved))});
@@ -657,7 +658,7 @@ function quick(input){
   }
   if(m=t.match(/(?:\bum\s+)?\b([01]?\d|2[0-3])(?::([0-5]\d)(?:\s*uhr\b)?|\s*uhr\b)/i)){time=m[1].padStart(2,"0")+":"+(m[2]||"00");t=t.replace(m[0],"")}
   t=t.replace(/\s+/g," ").trim();if(!t)return false;
-  addEvent({title:t,cal:data.cals[0].id,rem:[0]},day,time,60);return true;
+  addEvent({title:t,cal:data.cals[0].id,rem:[30]},day,time,60);return true;
 }
 function addEvent(x,day,time,dur){
   let s=day,e=day;
@@ -665,7 +666,7 @@ function addEvent(x,day,time,dur){
     s=day+"T"+time;const d=new Date(s);d.setMinutes(d.getMinutes()+dur);
     e=iso(d)+"T"+d.toTimeString().slice(0,5);
   }
-  data.events.push({id:uid(),uid:uid(),title:x.title,cal:x.cal,rem:[...x.rem],s,e,all:!time,loc:"",note:"",link:"",freq:"",int:1,until:"",made:Date.now()});
+  data.events.push({id:uid(),uid:uid(),title:x.title,cal:x.cal,rem:!time&&String(x.rem)==="30"?[60]:[...x.rem],s,e,all:!time,loc:"",note:"",link:"",freq:"",int:1,until:"",made:Date.now()});
   selected=clamp(day);save();render();
 }
 function quickBar(){
@@ -860,12 +861,13 @@ editor=()=>{
     ed.append(head(()=>{
       const day=f.s.slice(0,10),text=f.title.trim();
       if(!text||!day)return ask("Bitte Titel und Datum eingeben.",()=>{});
-      (data.tasks[day]||=[]).push({id:uid(),text,done:false,at:f.at||"",made:Date.now()});
+      (data.tasks[day]||=[]).push({id:uid(),text,done:false,at:f.at||"",rep:f.rep||"",anchor:day,made:Date.now()});
       data.draft=null;selected=clamp(day);save();ed.close();render();remind();
     }),tabs);
     input("Titel","text",f.title,v=>f.title=v).className="titel";
     input("Datum","date",f.s.slice(0,10),v=>f.s=v+f.s.slice(10));
     input("Erinnerung um","time",f.at||"",v=>f.at=v);
+    const rep=el("select",{},...REPS.map(([value,textContent])=>el("option",{value,textContent})));rep.value=f.rep||"";rep.onchange=()=>{f.rep=rep.value;save()};ed.append(el("label",{},"Wiederholen",rep));
     if(!ed.open)ed.showModal();return;
   }
   editorOld();
@@ -967,8 +969,9 @@ const FERIEN=[["2026-12-21","2026-12-31","Weihnachtsferien"],["2027-02-08","2027
 const vac=d=>data.set?.fer===false?null:FERIEN.find(f=>d>=f[0]&&d<=f[1])?.[2];
 const occPlain=occ;
 occ=(a,z,all)=>occPlain(a,z,all).map(o=>{
-  const e=o.e,y=+e.born||(e.freq==="YEARLY"&&calOf(e).name==="Geburtstage"&&+e.s.slice(0,4)<+o.d.slice(0,4)?+e.s.slice(0,4):0);
-  return y&&+o.d.slice(0,4)>y?{...o,e:{...e,title:`${e.title} (${o.d.slice(0,4)-y})`}}:o;
+  const e=o.e,y=+e.born;
+  if(!isBday(calOf(e)))return o;
+  return{...o,e:{...e,title:"🎂 "+e.title+(y&&+o.d.slice(0,4)>y?` (${o.d.slice(0,4)-y})`:"")}};
 });
 const btn=(textContent,onclick)=>el("button",{textContent,onclick});
 function sheet(...kids){
@@ -1040,7 +1043,7 @@ editor=()=>{
   editorPrev();const{id,f}=data.draft;if(!id&&f.task)return;
   const labels=[...ed.querySelectorAll(":scope>label")];
   for(const[t,icon]of[["Ort","📍 "],["Notiz","📝 "],["Link","🔗 "],["Wiederholung","🔁 "]]){const l=labels.find(l=>l.firstChild.textContent===t);if(l)l.firstChild.textContent=icon+t}
-  if(data.cals.find(c=>c.id===f.cal)?.name==="Geburtstage"){
+  if(isBday(data.cals.find(c=>c.id===f.cal)||{name:""})){
     const y=el("input",{type:"number",value:f.born||"",placeholder:"z. B. 1990",oninput:()=>{f.born=+y.value||0;f.freq="YEARLY";save()}});
     labels[1].after(el("label",{},"🎂 Geburtsjahr",y));
   }
@@ -1210,7 +1213,7 @@ function carry(){
     if(day>=now)continue;
     const open=list.filter(t=>!t.done&&t.text.trim());if(!open.length)continue;
     data.tasks[day]=list.filter(t=>!open.includes(t));
-    (data.tasks[now]||=[]).push(...open.map(t=>({...t,at:t.at?"09:00":""})));moved=true;
+    (data.tasks[now]||=[]).push(...open.map(t=>({...t,at:t.at?"09:00":"",at0:t.at0||t.at||"",base:t.base||day})));moved=true;
   }
   if(moved){prev=null;save();render()}
 }
@@ -1293,6 +1296,73 @@ function fitMonth(){
   });
 }
 addEventListener("resize",fitMonth);
+
+/* ---------- Paket 2 ---------- */
+REM.splice(1,0,[30,"30 Min. vorher"]);
+const isBday=c=>/geburtstag/i.test(c.name);
+const REPS=[["","einmalig"],["DAILY","täglich"],["WEEKLY","wöchentlich"],["MONTHLY","monatlich"],["YEARLY","jährlich"]];
+/* Wiederholende Aufgaben und Geburtstage */
+function tidy(){
+  for(const e of data.events)if(!e.freq&&!e.one&&isBday(calOf(e)))e.freq="YEARLY";
+  for(const[day,list]of Object.entries(data.tasks))for(const t of list){
+    if(t.done&&t.rep&&!t.next&&t.text.trim()){
+      const now=iso(new Date()),base=t.base||day,anchor=t.anchor||base,ref=base>now?base:now;
+      const d=starts({s:anchor,e:anchor,freq:t.rep},add(ref,1),add(ref,1500))[0];if(!d)continue;
+      t.next=uid();(data.tasks[d]||=[]).push({id:t.next,text:t.text,done:false,rep:t.rep,anchor,base:d,at:t.at0||t.at||"",made:Date.now()});
+    }else if(!t.done&&t.next){
+      for(const[d,l]of Object.entries(data.tasks))data.tasks[d]=l.filter(x=>x.id!==t.next||x.done);
+      delete t.next;
+    }
+  }
+}
+const saveP2=save;
+save=()=>{tidy();saveP2()};
+function repeatMenu(t,day){
+  const d=sheet(el("h2",{textContent:"Aufgabe wiederholen"}),...REPS.map(([v,n])=>btn(((t.rep||"")===v?"✓ ":"")+n,()=>{t.rep=v;t.anchor=t.base||day;save();d.close();render()})));
+}
+const drawP2=draw;
+draw=()=>{
+  drawP2();
+  dyn.querySelectorAll(".cal").forEach((row,i)=>{
+    const move=to=>{const[k]=data.cals.splice(i,1);data.cals.splice(to,0,k);save();render();draw()};
+    const b=(t,to,label)=>el("button",{textContent:t,ariaLabel:label,disabled:to<0||to>=data.cals.length,onclick:()=>move(to)});
+    row.prepend(b("▲",i-1,"nach oben"),b("▼",i+1,"nach unten"));
+  });
+};
+function taskList(){
+  const box=el("div");
+  const all=Object.entries(data.tasks).flatMap(([day,l])=>l.filter(t=>!t.done&&t.text.trim()).map(t=>({day,t}))).sort((a,b)=>a.day.localeCompare(b.day));
+  all.forEach(({day,t})=>{
+    const c=el("input",{type:"checkbox",onchange:()=>{t.done=c.checked;save();render();remind()}});
+    box.append(el("label",{className:"row"},c,el("span",{textContent:`${fmt(day,{weekday:"short",day:"numeric",month:"short"})} · ${t.text}${t.rep?" 🔁":""}`})));
+  });
+  if(!all.length)box.textContent="Keine offenen Aufgaben.";
+  const d=sheet(el("div",{className:"bar"},el("h2",{textContent:"Aufgaben"}),btn("Fertig",()=>d.close())),box);
+}
+$("#plus").before(el("button",{textContent:"☑",ariaLabel:"Anstehende Aufgaben",onclick:taskList}));
+const termineP2=views.Termine;
+views.Termine=m=>{
+  termineP2(m);
+  const q=m.querySelector("input[type=search]"),box=m.lastChild,plain=q.oninput;
+  q.placeholder="Termine, Aufgaben, Feiertage";
+  q.oninput=()=>{
+    plain();const s=q.value.trim().toLowerCase();if(!s)return;
+    const y=+selected.slice(0,4),hits=[];
+    for(const[day,l]of Object.entries(data.tasks))for(const t of l)if(t.text.toLowerCase().includes(s))hits.push([day,(t.done?"✓ ":"☐ ")+t.text]);
+    for(const n of[y,y+1])for(const[day,name]of Object.entries(holidays(n)))if(name.toLowerCase().includes(s))hits.push([day,"★ "+name]);
+    if(hits.length&&!box.querySelector(".ev"))box.textContent="";
+    hits.sort().forEach(([day,text])=>box.append(el("button",{className:"ev",textContent:`${fmt(day,{day:"numeric",month:"short",year:"numeric"})} · ${text}`,onclick:()=>{selected=clamp(day);view="Tag";render()}})));
+  };
+};
+/* ganztägig: Erinnerungen als Uhrzeit benennen */
+const editorP2=editor;
+editor=()=>{
+  editorP2();const f=data.draft.f;if(!f.all||(f.task&&!data.draft.id))return;
+  const names={"zur Startzeit":"9:00 Uhr","30 Min. vorher":"8:30 Uhr","1 Std. vorher":"8:00 Uhr","1 Tag vorher":"Vortag 9:00"};
+  ed.querySelectorAll("label.chip").forEach(l=>{const n=names[l.firstChild.textContent];if(n)l.firstChild.textContent=n});
+};
+const renderP2=render;
+render=()=>{tidy();renderP2()};
 
 load();if(views[data.set?.start])view=data.set.start;style();prev=JSON.stringify(data);render();remind();if(data.draft)editor();
 </script><script>if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js")</script>
