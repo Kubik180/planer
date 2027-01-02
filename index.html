@@ -120,7 +120,7 @@ main.in{animation:ein .22s ease}@keyframes ein{from{opacity:0;transform:translat
 .sch i{position:relative}.sch svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
 .dots .month span.task{position:relative}.dots .month span.task::after{content:"";position:absolute;left:2.4px;top:.8px;width:1.6px;height:3.6px;border:solid currentColor;border-width:0 1.3px 1.3px 0;transform:rotate(45deg)}
 .card.status .ev{display:block;width:100%;text-align:left}.ev.alt{opacity:.55}#side .card:not(.status)>p{padding:0 12px}
-</style></head><body>
+main .row.aufgabe{flex-wrap:wrap;row-gap:0;padding-top:8px}main .row.aufgabe textarea{flex:1 1 calc(100% - 48px);min-width:0;resize:none;overflow:hidden;border:0;background:none;color:inherit;font:inherit;line-height:1.35;padding:2px 0}main .row.aufgabe.done textarea{text-decoration:line-through;color:var(--soft)}main .row.aufgabe input[type=time]{margin-left:34px;width:8.6em;font-size:13px;padding:2px 6px;min-height:32px}main .row.aufgabe button{min-height:32px;padding-top:2px;padding-bottom:2px;font-size:14px}</style></head><body>
 <header><h1>Planer 2027</h1><div id="score" aria-live="polite"></div></header>
 <div id="warn" role="alert" hidden></div>
 <nav></nav>
@@ -986,11 +986,20 @@ const btn=(textContent,onclick)=>el("button",{textContent,onclick});
 function sheet(...kids){
   const d=el("dialog",{className:"sheet"},...kids);d.onclose=()=>d.remove();document.body.append(d);d.showModal();return d;
 }
+/* Termin-Ansicht: zeigt, ob und wann erinnert wird (gerechnet wie auf dem Server) */
+function remLines(e,day){
+  if(!e.rem?.length)return["🔕 Keine Erinnerung"];
+  return[...e.rem].sort((a,b)=>b-a).map(min=>{
+    const at=new Date(Date.parse(day+"T"+(e.all?"09:00":e.s.slice(11))+"Z")-min*6e4).toISOString();
+    const word=e.all?"":" ("+(REM.find(r=>r[0]===min)?.[1]||min+" Min. vorher")+")";
+    return`🔔 Erinnerung: ${fmt(at.slice(0,10),{weekday:"short",day:"numeric",month:"short"})} um ${at.slice(11,16)} Uhr${word}`;
+  });
+}
 function detail(x,day){
   const e=data.events.find(v=>v.id===x.id);
   const d=sheet(el("div",{className:"bar"},btn("Schließen",()=>d.close()),...(calOf(e).sub?[]:[btn("Bearbeiten",()=>{d.close();edit(e,day)})])),
     el("h2",{textContent:x.title||"(ohne Titel)"}),
-    ...[fmt(day)+(e.all?" · ganztägig":` · ${e.s.slice(11)}–${e.e.slice(11)}`),"🗓 "+calOf(e).name,e.loc&&"📍 "+e.loc,e.note&&"📝 "+e.note,e.freq&&"🔁 "+F[e.freq]].filter(Boolean).map(t=>el("p",{textContent:t})));
+    ...[fmt(day)+(e.all?" · ganztägig":` · ${e.s.slice(11)}–${e.e.slice(11)}`),"🗓 "+calOf(e).name,e.loc&&"📍 "+e.loc,e.note&&"📝 "+e.note,e.freq&&"🔁 "+F[e.freq],...remLines(e,day)].filter(Boolean).map(t=>el("p",{textContent:t})));
   if(/^https?:\/\//.test(e.link))d.append(el("a",{href:e.link,target:"_blank",rel:"noopener",textContent:"🔗 Link öffnen"}));
 }
 function drag(b,o){
@@ -1408,7 +1417,7 @@ views.Monat=m=>{
   m.querySelectorAll(".month button").forEach((c,i)=>{
     const d=add(start,i),list=occ(d,d).filter(o=>!(o.d<d&&!o.e.all&&diff(o.d,o.end)===1));
     c.querySelectorAll(".sch i").forEach((dot,n)=>{
-      const o=list.find(o=>calOf(o.e)===shiftCals[n]);if(!o||!o.e.title)return;
+      const o=list.find(o=>calOf(o.e)===shiftCals[n]);if(!o||!o.e.title||data.set?.letters===false)return;
       const ns="http://www.w3.org/2000/svg",svg=document.createElementNS(ns,"svg"),t=document.createElementNS(ns,"text");
       svg.setAttribute("viewBox","0 0 10 10");
       for(const[k,v]of[["x",5],["y",8.6],["text-anchor","middle"],["font-size",10],["font-weight",900],["fill",lum(shiftCals[n].color)>140?"#111":"#fff"]])t.setAttribute(k,v);
@@ -1433,10 +1442,10 @@ editor=()=>{
 };
 function examCard(){
   const year=+selected.slice(0,4),today=iso(new Date());
-  const list=occ(year+"-01-01",(year+1)+"-12-31",true).filter(o=>/klausur/i.test(o.e.title));
+  const list=occ(year+"-01-01",(year+1)+"-12-31",true).filter(o=>/klausur/i.test(o.e.title)&&o.d>=today);
   const box=el("div",{className:"card status"},el("b",{textContent:"Klausuren"}));
-  if(!list.length)box.append(el("p",{textContent:"Noch keine eingetragen (Titel mit „Klausur“)."}));
-  list.forEach(o=>box.append(el("button",{className:"ev"+(o.d<today?" alt":""),textContent:`${o.d<today?"✓ ":""}${fmt(o.d,{day:"numeric",month:"short",year:"numeric"})} · ${o.e.title}`,onclick:()=>{selected=o.d;view="Tag";menu(false);render()}})));
+  if(!list.length)box.append(el("p",{textContent:"Keine anstehende Klausur (Titel mit „Klausur“)."}));
+  list.forEach(o=>box.append(el("button",{className:"ev",textContent:`${fmt(o.d,{day:"numeric",month:"short",year:"numeric"})} · ${o.e.title}${o.d===today?" · heute":diff(today,o.d)===1?" · morgen":` · noch ${diff(today,o.d)} Tage`}`,onclick:()=>{selected=o.d;view="Tag";menu(false);render()}})));
   return box;
 }
 /* Kalender abonnieren (nur lesen, einmal am Tag) */
@@ -1506,6 +1515,7 @@ draw=()=>{
   const subs=data.cals.filter(c=>c.sub);
   const list=el("div",{className:"card"},...subs.map(k=>el("label",{textContent:`${k.name}: ${subState[k.id]?.error||(k.synced?"aktualisiert am "+fmt(k.synced,{day:"numeric",month:"short"}):"noch nicht geladen")}`})),btn("+ Kalender abonnieren",addSub));
   if(subs.length)list.append(btn("Abos jetzt aktualisieren",async()=>{await refreshSubs(true);draw()}));
+  dyn.append(el("h3",{textContent:"Schichtpunkte"}),el("div",{className:"card"},el("label",{},el("span",{textContent:"Buchstaben anzeigen"}),el("input",{type:"checkbox",checked:data.set?.letters!==false,onchange:e=>{data.set={...data.set,letters:e.target.checked};save();render()}}))));
   dyn.append(el("h3",{textContent:"Abonnements"}),list,el("h3",{textContent:"Sicherungsstände (14 Tage)"}),standCard());
 };
 /* Zurück-Taste: erst Fenster, dann Menü, dann Monat, dann App schließen */
@@ -1526,6 +1536,48 @@ addEventListener("popstate",()=>{
   else{view="Monat";render()}
 });
 
+/* ---------- Paket 5 ---------- */
+/* Aufgaben: ganzer Text in eigener Zeile, Uhrzeit und Knöpfe klein darunter */
+const renderP5=render;
+render=()=>{
+  renderP5();
+  document.querySelectorAll("main .row").forEach(r=>{
+    const box=r.querySelector(":scope>input[type=checkbox]"),text=r.querySelector(":scope>input[type=text]");
+    if(!box||!text||r.classList.contains("aufgabe"))return;
+    const area=el("textarea",{value:text.value,rows:1,placeholder:text.placeholder,ariaLabel:text.ariaLabel||"Aufgabe"});
+    const fit=()=>{area.style.height="auto";area.style.height=area.scrollHeight+"px"};
+    area.oninput=()=>{area.value=area.value.replace(/\n/g," ");text.value=area.value;text.oninput?.();fit()};
+    area.onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();area.blur()}};
+    r.classList.add("aufgabe");text.hidden=true;box.after(area);fit();
+  });
+};
+/* „Erledigt“ aus der Benachrichtigung */
+let doneQueue=[];
+try{doneQueue=JSON.parse(localStorage.getItem("planer-done"))||[]}catch{}
+const keepQueue=()=>{try{localStorage.setItem("planer-done",JSON.stringify(doneQueue))}catch{}};
+let doneBusy=false;
+async function applyDone(){
+  if(doneBusy||!doneQueue.length)return;
+  if(syncing||data.draft||document.querySelector("dialog[open]"))return void setTimeout(applyDone,1000);
+  doneBusy=true;
+  try{
+    await sync(); /* erst den Online-Stand holen, dann abhaken */
+    for(const id of[...doneQueue]){
+      const t=Object.values(data.tasks).flat().find(x=>x.id===id);
+      if(!t)continue;
+      doneQueue=doneQueue.filter(x=>x!==id);
+      if(!t.done){t.done=true;save();render()}
+    }
+    keepQueue();
+  }finally{doneBusy=false}
+}
+const queueDone=id=>{if(id&&!doneQueue.includes(id)){doneQueue.push(id);keepQueue()}applyDone()};
+navigator.serviceWorker?.addEventListener("message",e=>queueDone(e.data?.done));
+addEventListener("load",()=>{
+  const id=new URLSearchParams(location.search).get("done");
+  if(id)history.replaceState(history.state,"",location.pathname);
+  queueDone(id);
+});
 load();if(views[data.set?.start])view=data.set.start;style();prev=JSON.stringify(data);render();remind();if(data.draft)editor();
 </script><script>if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js")</script>
 </body></html>
