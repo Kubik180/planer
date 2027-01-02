@@ -115,6 +115,11 @@ main.in{animation:ein .22s ease}@keyframes ein{from{opacity:0;transform:translat
 .card .cal input[type=checkbox]{flex:none}
 .dots .month span.task.alle{display:none!important}
 .bring{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;font-size:.8rem}
+.card .cal{gap:6px!important}.pfeile{display:flex;flex-direction:column;flex:none}#side .card .cal .pfeile button{width:28px!important;min-height:24px;padding:0;line-height:1;font-size:.7rem}
+#side .card .cal input[type=color]{width:30px;min-width:30px;height:28px}#side .card .cal input[type=text]{padding:8px 4px}#side .card .cal>button{width:30px!important;padding:0}
+.sch i{position:relative}.sch svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.dots .month span.task{position:relative}.dots .month span.task::after{content:"";position:absolute;left:2.4px;top:.8px;width:1.6px;height:3.6px;border:solid currentColor;border-width:0 1.3px 1.3px 0;transform:rotate(45deg)}
+.card.status .ev{display:block;width:100%;text-align:left}.ev.alt{opacity:.55}#side .card:not(.status)>p{padding:0 12px}
 </style></head><body>
 <header><h1>Planer 2027</h1><div id="score" aria-live="polite"></div></header>
 <div id="warn" role="alert" hidden></div>
@@ -332,9 +337,10 @@ function agenda(day){
 const ed=el("dialog",{id:"ed"});document.body.append(ed);
 function edit(e,day){
   e=e&&(data.events.find(x=>x.id===e.id)||e);
+  if(e&&calOf(e).sub)return ask("Abonnierter Termin: Er lässt sich nur ansehen.",()=>{});
   const t=e?.all===false?e.s.slice(11):"09:00";
   data.draft={id:e?.id||null,day,f:e?{...e,s:day+e.s.slice(10),e:add(day,diff(e.s.slice(0,10),e.e.slice(0,10)))+e.e.slice(10)}
-    :{cal:data.cals[0].id,title:"",all:false,s:day+"T"+t,e:day+"T10:00",loc:"",note:"",link:"",freq:"",int:1,until:"",rem:[30]}};
+    :{cal:defCal(),title:"",all:false,s:day+"T"+t,e:day+"T10:00",loc:"",note:"",link:"",freq:"",int:1,until:"",rem:[30]}};
   save();editor();
 }
 function editor(){
@@ -453,7 +459,7 @@ function local(v,param){
   return iso(t)+"T"+t.toTimeString().slice(0,5);
 }
 const unesc=s=>s.replace(/\\([nN,;\\])/g,(_,c)=>c.toLowerCase()==="n"?"\n":c);
-function importIcs(text,name){
+function importIcs(text,name,onlyParse){
   const blocks=text.replace(/\r?\n[ \t]/g,"").split("BEGIN:VEVENT").slice(1);
   let cal=data.cals.find(c=>c.name===name),ok=0,bad=0;const found=[];
   for(const block of blocks){
@@ -478,6 +484,7 @@ function importIcs(text,name){
         freq:r.FREQ||"",int:+r.INTERVAL||1,count:+r.COUNT||0,until:r.UNTIL?local(r.UNTIL,"").slice(0,10):"",byday:byday||[],ex,rem,gone:p.STATUS?.v==="CANCELLED"});
     }catch{bad++}
   }
+  if(onlyParse)return{found,bad};
   if(found.length&&!cal)data.cals.push(cal={id:uid(),name,color:"#1c8a6b"});
   for(const n of found.sort((a,b)=>!!a.rid-!!b.rid)){
     if(n.rid)data.events.filter(x=>x.uid===n.uid&&!x.rid&&x.freq).forEach(x=>{if(!x.ex.includes(n.rid))x.ex.push(n.rid)});
@@ -660,7 +667,7 @@ function quick(input){
   }
   if(m=t.match(/(?:\bum\s+)?\b([01]?\d|2[0-3])(?::([0-5]\d)(?:\s*uhr\b)?|\s*uhr\b)/i)){time=m[1].padStart(2,"0")+":"+(m[2]||"00");t=t.replace(m[0],"")}
   t=t.replace(/\s+/g," ").trim();if(!t)return false;
-  addEvent({title:t,cal:data.cals[0].id,rem:[30]},day,time,60);return true;
+  addEvent({title:t,cal:defCal(),rem:[30]},day,time,60);return true;
 }
 function addEvent(x,day,time,dur){
   let s=day,e=day;
@@ -981,12 +988,13 @@ function sheet(...kids){
 }
 function detail(x,day){
   const e=data.events.find(v=>v.id===x.id);
-  const d=sheet(el("div",{className:"bar"},btn("Schließen",()=>d.close()),btn("Bearbeiten",()=>{d.close();edit(e,day)})),
+  const d=sheet(el("div",{className:"bar"},btn("Schließen",()=>d.close()),...(calOf(e).sub?[]:[btn("Bearbeiten",()=>{d.close();edit(e,day)})])),
     el("h2",{textContent:x.title||"(ohne Titel)"}),
     ...[fmt(day)+(e.all?" · ganztägig":` · ${e.s.slice(11)}–${e.e.slice(11)}`),"🗓 "+calOf(e).name,e.loc&&"📍 "+e.loc,e.note&&"📝 "+e.note,e.freq&&"🔁 "+F[e.freq]].filter(Boolean).map(t=>el("p",{textContent:t})));
   if(/^https?:\/\//.test(e.link))d.append(el("a",{href:e.link,target:"_blank",rel:"noopener",textContent:"🔗 Link öffnen"}));
 }
 function drag(b,o){
+  if(calOf(o.e).sub)return;
   let timer,y=null,dy=0;
   b.addEventListener("touchstart",ev=>{const start=ev.touches[0].clientY;y=null;dy=0;b.dataset.y=start;b.dataset.x=ev.touches[0].clientX;timer=setTimeout(()=>{y=start;b.style.opacity=.6},400)},{passive:true});
   b.addEventListener("touchmove",ev=>{const now=ev.touches[0].clientY;if(y===null){if(Math.abs(now-b.dataset.y)>8||Math.abs(ev.touches[0].clientX-b.dataset.x)>8)clearTimeout(timer);return}ev.preventDefault();dy=now-y;b.style.transform=`translateY(${dy}px)`},{passive:false});
@@ -1275,7 +1283,7 @@ draw=()=>{
   }
   dyn.querySelectorAll(".cal").forEach((row,n)=>{
     const k=data.cals[n],i=el("input",{type:"checkbox",checked:isShift(k),ariaLabel:"Schichtkalender "+k.name,onchange:()=>{k.shift=i.checked;save();render()}});
-    row.querySelector("button").before(el("small",{textContent:"Schicht"}),i);
+    row.querySelector("button").before(i);
   });
 };
 const renderP1=render;
@@ -1388,6 +1396,135 @@ function bringCard(){
 }
 const drawP3=draw;
 draw=()=>{drawP3();mainPage.querySelector(".card.status").before(bringCard())};
+
+/* ---------- Paket 4 ---------- */
+const defCal=()=>(data.cals.find(c=>!c.sub)||data.cals[0]).id;
+/* Schichtpunkte mit Buchstabe (SVG, damit Android die Schrift nicht vergrößert) */
+const lum=c=>[1,3,5].reduce((n,k,i)=>n+parseInt(c.slice(k,k+2),16)*[.3,.6,.1][i],0);
+const monthP4=views.Monat;
+views.Monat=m=>{
+  monthP4(m);
+  const start=monday(selected.slice(0,8)+"01"),shiftCals=data.cals.filter(isShift).slice(0,2);
+  m.querySelectorAll(".month button").forEach((c,i)=>{
+    const d=add(start,i),list=occ(d,d).filter(o=>!(o.d<d&&!o.e.all&&diff(o.d,o.end)===1));
+    c.querySelectorAll(".sch i").forEach((dot,n)=>{
+      const o=list.find(o=>calOf(o.e)===shiftCals[n]);if(!o||!o.e.title)return;
+      const ns="http://www.w3.org/2000/svg",svg=document.createElementNS(ns,"svg"),t=document.createElementNS(ns,"text");
+      svg.setAttribute("viewBox","0 0 10 10");
+      for(const[k,v]of[["x",5],["y",8.6],["text-anchor","middle"],["font-size",10],["font-weight",900],["fill",lum(shiftCals[n].color)>140?"#111":"#fff"]])t.setAttribute(k,v);
+      t.textContent=o.e.title[0].toUpperCase();svg.append(t);dot.append(svg);
+    });
+  });
+};
+/* Klausuren: Erinnerung am Vortag und Liste im Seitenmenü */
+const editorP4=editor;
+editor=()=>{
+  editorP4();const{id,f}=data.draft;
+  const select=[...ed.querySelectorAll(":scope>label")].find(l=>l.firstChild.textContent==="Kalender")?.lastChild;
+  select?.querySelectorAll("option").forEach(o=>{if(data.cals.find(c=>c.id===o.value)?.sub)o.remove()});
+  if(id||f.task)return;
+  const title=ed.querySelector(".titel input[placeholder=Titel]");
+  title?.addEventListener("input",()=>{
+    if(f.examSet||!/klausur/i.test(f.title))return;
+    f.examSet=true;
+    const chip=[...ed.querySelectorAll("label.chip")].find(l=>/1 Tag vorher|Vortag/.test(l.textContent))?.lastChild;
+    if(chip&&!chip.checked){chip.checked=true;chip.dispatchEvent(new Event("change"))}
+  });
+};
+function examCard(){
+  const year=+selected.slice(0,4),today=iso(new Date());
+  const list=occ(year+"-01-01",(year+1)+"-12-31",true).filter(o=>/klausur/i.test(o.e.title));
+  const box=el("div",{className:"card status"},el("b",{textContent:"Klausuren"}));
+  if(!list.length)box.append(el("p",{textContent:"Noch keine eingetragen (Titel mit „Klausur“)."}));
+  list.forEach(o=>box.append(el("button",{className:"ev"+(o.d<today?" alt":""),textContent:`${o.d<today?"✓ ":""}${fmt(o.d,{day:"numeric",month:"short",year:"numeric"})} · ${o.e.title}`,onclick:()=>{selected=o.d;view="Tag";menu(false);render()}})));
+  return box;
+}
+/* Kalender abonnieren (nur lesen, einmal am Tag) */
+const subState={};
+async function refreshSub(k){
+  subState[k.id]={tried:Date.now()};
+  const j=await api("/functions/v1/erinnern?ics="+encodeURIComponent(k.sub),{method:"POST"},await token());
+  const{found,bad}=importIcs(j.ics,k.name,true);
+  if(!found.length&&bad)throw new Error("Keine lesbaren Termine");
+  if(!data.cals.includes(k))return;
+  for(const n of found)if(n.rid)found.filter(x=>x.uid===n.uid&&!x.rid).forEach(x=>{if(!x.ex.includes(n.rid))x.ex.push(n.rid)});
+  const old=new Map(data.events.filter(e=>e.cal===k.id).map(e=>[e.id,e]));
+  const fresh=new Map(found.filter(n=>!n.gone).map(n=>{const id=["abo",k.id,n.uid,n.rid||""].join("|");return[id,{...n,id,cal:k.id,made:old.get(id)?.made||Date.now()}]}));
+  data.events=[...data.events.filter(e=>e.cal!==k.id),...fresh.values()];
+  k.synced=iso(new Date());subState[k.id].bad=bad;prev=null;save();render();
+}
+async function refreshSubs(force){
+  if(!meta.s||(!force&&(data.draft||document.querySelector("dialog[open]")||side.classList.contains("open"))))return;
+  for(const k of data.cals.filter(c=>c.sub)){
+    if(!force&&(k.synced===iso(new Date())||subState[k.id]?.error&&Date.now()-subState[k.id].tried<36e5))continue;
+    try{await refreshSub(k)}catch(e){subState[k.id]={tried:Date.now(),error:e.message}}
+  }
+}
+const syncP4=sync;
+sync=async()=>{await syncP4();if(syncText.includes("Online gesichert"))await refreshSubs()};
+function addSub(){
+  const name=el("input",{type:"text",placeholder:"Name",ariaLabel:"Name des Abos"}),url=el("input",{type:"url",placeholder:"Link (https:// oder webcal://)",ariaLabel:"Link des Abos"}),msg=el("p",{className:"hol"});
+  const d=sheet(el("h2",{textContent:"Kalender abonnieren"}),el("p",{textContent:"Den iCal- bzw. .ics-Link einfügen. Die Termine kannst du hier nur ansehen."}),el("label",{},name),el("label",{},url),msg,
+    el("div",{className:"bar"},btn("Abbrechen",()=>d.close()),btn("Abonnieren",async()=>{
+      const link=url.value.trim().replace(/^webcal:/i,"https:");
+      if(!meta.s)return msg.textContent="Bitte zuerst anmelden.";
+      if(!name.value.trim()||!/^https:\/\//i.test(link))return msg.textContent="Bitte Name und Link eingeben.";
+      msg.textContent="Wird geladen…";
+      const k={id:uid(),name:name.value.trim(),color:"#1c8a6b",sub:link};data.cals.push(k);
+      try{await refreshSub(k);d.close();menu(false);ask(`Abonniert: ${data.events.filter(e=>e.cal===k.id).length} Einträge${subState[k.id].bad?`, ${subState[k.id].bad} nicht unterstützt`:""}.`,()=>{})}
+      catch(e){data.cals=data.cals.filter(c=>c!==k);save();msg.textContent="Das hat nicht geklappt: "+e.message}
+    })));
+}
+/* Automatische Sicherungsstände */
+function standCard(){
+  const box=el("div",{className:"card"}),info=el("p",{textContent:meta.s?"Wird geladen…":"Nur mit Anmeldung."});box.append(info);
+  if(meta.s)(async()=>{
+    try{
+      const rows=await api("/rest/v1/planer_stand?select=tag&order=tag.desc",{},await token());
+      info.textContent=rows.length?"Stand zu Beginn dieses Tages wiederherstellen:":"Noch keine Stände vorhanden.";
+      rows.forEach(({tag})=>box.append(btn(fmt(tag,{weekday:"short",day:"numeric",month:"long"}),()=>ask(`Alles auf den Stand vom ${fmt(tag,{day:"numeric",month:"long"})} zurücksetzen? Spätere Änderungen gehen dabei verloren.`,async()=>{
+        try{
+          const[row]=await api("/rest/v1/planer_stand?select=data&tag=eq."+tag,{},await token());
+          const d={...leer(),...row.data};if(!valid(d))throw new Error("Stand nicht lesbar");
+          try{localStorage.setItem("planer-vor-sync",JSON.stringify(data))}catch{}
+          data=d;data.draft=null;save();menu(false);render();
+        }catch(e){ask("Wiederherstellen fehlgeschlagen: "+e.message,()=>{})}
+      }))));
+    }catch{info.textContent="Sicherungsstände nicht erreichbar (Internet oder Einrichtung prüfen)."}
+  })();
+  return box;
+}
+const drawP4=draw;
+draw=()=>{
+  drawP4();
+  mainPage.querySelector(".card.status").before(examCard());
+  dyn.querySelectorAll(".cal").forEach((row,i)=>{
+    const arrows=[...row.querySelectorAll("button")].filter(b=>/^[▲▼]$/.test(b.textContent));
+    row.prepend(el("span",{className:"pfeile"},...arrows));
+    const k=data.cals[i];if(k.sub)row.querySelector("input[type=checkbox]").hidden=true;
+  });
+  const subs=data.cals.filter(c=>c.sub);
+  const list=el("div",{className:"card"},...subs.map(k=>el("label",{textContent:`${k.name}: ${subState[k.id]?.error||(k.synced?"aktualisiert am "+fmt(k.synced,{day:"numeric",month:"short"}):"noch nicht geladen")}`})),btn("+ Kalender abonnieren",addSub));
+  if(subs.length)list.append(btn("Abos jetzt aktualisieren",async()=>{await refreshSubs(true);draw()}));
+  dyn.append(el("h3",{textContent:"Abonnements"}),list,el("h3",{textContent:"Sicherungsstände (14 Tage)"}),standCard());
+};
+/* Zurück-Taste: erst Fenster, dann Menü, dann Monat, dann App schließen */
+const layers=()=>(view!=="Monat"?1:0)+(side.classList.contains("open")?1:0)+document.querySelectorAll("dialog[open]").length;
+function guard(){
+  const want=layers();let have=history.state?.d||0;
+  if(have>want)history.go(want-have);
+  else while(have<want)history.pushState({d:++have},"");
+}
+for(const type of["click","touchend"])addEventListener(type,()=>setTimeout(guard,30),true);
+addEventListener("popstate",()=>{
+  if((history.state?.d||0)>=layers())return;
+  const open=[...document.querySelectorAll("dialog[open]")],d=open.filter(x=>x!==ed).pop()||open[0];
+  if(d){
+    const b=["Abbrechen","Schließen","Später","Fertig"].map(t=>[...d.querySelectorAll("button")].find(x=>x.textContent===t)).find(Boolean);
+    b?b.click():d.close();
+  }else if(side.classList.contains("open"))menu(false);
+  else{view="Monat";render()}
+});
 
 load();if(views[data.set?.start])view=data.set.start;style();prev=JSON.stringify(data);render();remind();if(data.draft)editor();
 </script><script>if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js")</script>
